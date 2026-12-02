@@ -1,0 +1,5 @@
+estado = "propuesta"
+titulo = "Bot para niveles lineales de Geometry Dash mediante sistemas dinamicos y RL"
+tema = "Analisis dinamico discreto, imitacion de politica optima y refinamiento con aprendizaje por refuerzo"
+equipo = [ "franpt0510", "chenix1", "mnavbao",]
+demo = ""
