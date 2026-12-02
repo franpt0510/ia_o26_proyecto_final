@@ -1,9 +1,9 @@
-# Bitácora
+# Bitácora de Desarrollo - Bot Geometry Dash
 
-Una fila por entrada. La evidencia es un link (https://…) o un archivo de esta carpeta
-(por ejemplo `evidencia/2026-11-20-prueba.png`). Sin evidencia, la fila no cuenta.
-Lo que ya queda en GitHub (commits, PRs, issues) no hace falta copiarlo aquí.
-No subas caras ni datos personales: el repo es público.
+## Bitácora de Reuniones y Revisiones
 
-| fecha | login | qué hice | evidencia |
-|---|---|---|---|
+### 23 de Noviembre
+- **Actividad:** Reunión inicial de alineación del equipo de desarrollo.
+- **Detalles:** Definición de la temática del proyecto final. Evaluamos la viabilidad de modelar niveles lineales de Geometry Dash como un sistema dinámico discreto dado su carácter determinista.
+- **Acuerdos:** Estructuramos la metodología en tres fases clave: análisis matemático de la simulación limpia, entrenamiento por imitación de la política óptima obtenida, y refinamiento mediante aprendizaje por refuerzo para acoplar las físicas e hitboxes reales.
+- **Participantes:** @franpt0510, @chenix1 y @mnavbao.
