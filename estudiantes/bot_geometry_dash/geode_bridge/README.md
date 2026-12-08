@@ -1,6 +1,6 @@
 # GD RL Bridge (`geode_bridge`)
 
-A Geode C++ mod and Python interface that connects **Geometry Dash 2.2074 (Windows)** to the RL and imitation-learning pipeline in `estudiantes/bot_geometry_dash/`.
+A Geode C++ mod and Python interface that connects **Geometry Dash 2.2091 (Windows)** to the RL and imitation-learning pipeline in `estudiantes/bot_geometry_dash/`.
 
 > **Offline / Ethical Use Only:** Run training exclusively on an **offline / local account** (or Steam Offline Mode) on local or unrated/editor levels so no automated runs are submitted to leaderboards or stats.
 
@@ -234,6 +234,6 @@ The physics constants in `gd_modos.py` (`Fisica`) are currently integer approxim
 ## 8. Troubleshooting
 
 * **`ConnectionRefusedError` in Python:** Make sure Geometry Dash is running, **GD RL Bridge** is enabled in Geode settings, and you are **inside an active level (`PlayLayer`)** (the server starts when entering a level and pauses if you exit to menus).
-* **`geode build` fails with missing `GEODE_SDK`:** Verify `echo $env:GEODE_SDK` in PowerShell points to your cloned/installed Geode SDK directory and matches `"geode": "4.1.0"`+ for GD `2.2074`.
+* **`geode build` fails with missing `GEODE_SDK`:** Verify `echo $env:GEODE_SDK` in PowerShell points to your cloned/installed Geode SDK directory and matches `"geode": "6.1.0"`+ for GD `2.2074`.
 * **Game stutters when Python is not connected or pauses:** Set `sync_mode = false` in Geode mod settings when playing manually, or keep `sync_mode = true` only while `train_rl.py` / `bridge_check.py` is running.
 * **Custom triggers / Dual P2 / 2.2 Platformer:** The current bridge reads `m_player1` state and `m_objects` bounding boxes; `m_player2` state in dual mode and dynamic trigger targets are not yet separately serialized in `buildStateJson`.

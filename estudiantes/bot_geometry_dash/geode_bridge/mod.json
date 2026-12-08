@@ -1,7 +1,7 @@
 {
-    "geode": "4.1.0",
+    "geode": "6.1.0",
     "gd": {
-        "win": "2.2074"
+        "win": "2.2091"
     },
     "id": "botgd.rl_bridge",
     "name": "GD RL Bridge",
