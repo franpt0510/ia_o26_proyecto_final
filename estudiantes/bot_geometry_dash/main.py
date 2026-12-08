@@ -1,17 +1,26 @@
-"""Ejemplo: responde en http://localhost:8000. Cámbialo por tu proyecto."""
+"""main.py - demo de la fase 1: resuelve cada nivel de prueba y muestra cuantos inputs hacen falta."""
+from gd_cubo import Simulador, nivel_basico, nivel_orbes, pulsaciones
+from gd_modos import simulador
+from gd_niveles import TODOS
 
-from http.server import BaseHTTPRequestHandler, HTTPServer
+
+def correr(nombre, sim):
+    inputs = sim.resolver()
+    if inputs is None:
+        print(f"{nombre:20s} sin solucion")
+        return
+    muerte = sim.reproducir(inputs)
+    print(f"{nombre:20s} {len(inputs):4d} frames | {len(pulsaciones(inputs)):2d} pulsaciones | "
+          f"{sum(inputs):3d} frames con input | verificacion: "
+          f"{'ok' if muerte is None else f'muere en {muerte}'}")
 
 
-class Hola(BaseHTTPRequestHandler):
-    def do_GET(self):
-        cuerpo = "Tu proyecto corre aquí. Cambia main.py por el tuyo.\n".encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "text/plain; charset=utf-8")
-        self.end_headers()
-        self.wfile.write(cuerpo)
+def main():
+    correr("cubo basico", Simulador(nivel_basico(), usar_pads=False, usar_orbes=False))
+    correr("cubo pad y orbe", Simulador(nivel_orbes()))
+    for nombre, fabrica in TODOS.items():
+        correr(nombre, simulador(fabrica()))
 
 
 if __name__ == "__main__":
-    print("Sirviendo en http://localhost:8000", flush=True)
-    HTTPServer(("0.0.0.0", 8000), Hola).serve_forever()
+    main()
