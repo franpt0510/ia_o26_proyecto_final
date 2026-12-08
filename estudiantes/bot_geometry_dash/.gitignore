@@ -10,3 +10,5 @@ modelos/
 # Agrega aquí lo tuyo (resultados, cachés, etc.)
 __pycache__/
 *.pyc
+geode_bridge/build/
+*.geode
