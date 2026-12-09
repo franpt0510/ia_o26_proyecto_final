@@ -100,85 +100,109 @@ class PruebasRealBridgeTCP(unittest.TestCase):
         server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         server.bind(("127.0.0.1", 0))
         server.listen(1)
+        server.settimeout(3.0)
         port = server.getsockname()[1]
-
         received_cmds: list[dict] = []
         errors: list[Exception] = []
 
         def fake_geode_mod() -> None:
             try:
                 conn, _ = server.accept()
-                conn.settimeout(2.0)
-                f = conn.makefile("r", encoding="utf-8")
+                with conn:
+                    conn.settimeout(3.0)
+                    with conn.makefile("r", encoding="utf-8") as f:
+                        def send_state(x, step, attempt_id, *, dead=False, won=False, prev_hold=False):
+                            msg = {
+                                "debug_bridge_revision": "strict_protocol_v1",
+                                "debug_sync_mode": True,
+                                "debug_auto_restart": False,
+                                "debug_pending_won": won,
+                                "attempt_id": attempt_id,
+                                "x": x,
+                                "y": 0.0,
+                                "vy": 0.0,
+                                "on_ground": True,
+                                "upside_down": False,
+                                "mini": False,
+                                "speed": 6.0,
+                                "mode": "cubo",
+                                "dual": False,
+                                "prev_hold": prev_hold,
+                                "percent": min(100.0, x / 10.0),
+                                "level_length": 1000.0,
+                                "dead": dead,
+                                "won": won,
+                                "step": step,
+                                "objects": [[150.0, 0.0, 30.0, 30.0, KIND_HAZARD, 2]],
+                            }
+                            conn.sendall((json.dumps(msg) + "\n").encode("utf-8"))
 
-                def send_state(x: float, step: int, dead: bool = False, won: bool = False) -> None:
-                    msg = {
-                        "x": x,
-                        "y": 0.0,
-                        "vy": 0.0,
-                        "on_ground": True,
-                        "upside_down": False,
-                        "mini": False,
-                        "speed": 6.0,
-                        "mode": "cubo",
-                        "dual": False,
-                        "prev_hold": False,
-                        "percent": min(100.0, x / 10.0),
-                        "level_length": 1000.0,
-                        "dead": dead,
-                        "won": won,
-                        "step": step,
-                        "objects": [[150.0, 0.0, 30.0, 30.0, KIND_HAZARD, 2]],
-                    }
-                    conn.sendall((json.dumps(msg) + "\n").encode("utf-8"))
+                        def expect(hold, reset):
+                            cmd = json.loads(f.readline())
+                            received_cmds.append(cmd)
+                            expected = {"hold": hold, "reset": reset}
+                            if cmd != expected:
+                                raise ValueError(f"Expected {expected}, got {cmd}")
 
-                # Episodio 1: frame 0 -> cmd -> frame 1 (muere y auto-reinicia sin esperar cmd)
-                send_state(0.0, 0)
-                cmd0 = json.loads(f.readline())
-                received_cmds.append(cmd0)
-                send_state(10.0, 1, dead=True)
-
-                # Episodio 2: frame 0 -> cmd -> frame 1 (gana)
-                send_state(0.0, 0)
-                cmd1 = json.loads(f.readline())
-                received_cmds.append(cmd1)
-                send_state(1000.0, 1, won=True)
-
-                conn.close()
-            except Exception as exc:  # pragma: no cover
+                        # Initial handshake. Every reset requires an explicit command.
+                        send_state(0.0, 0, 1)
+                        expect(0, 1)
+                        send_state(0.0, 0, 2)
+                        expect(1, 0)
+                        send_state(10.0, 1, 2, dead=True, prev_hold=True)
+                        # Terminal state waits for reset; no automatic restart.
+                        expect(0, 1)
+                        send_state(0.0, 0, 3)
+                        expect(0, 0)
+                        send_state(1000.0, 1, 3, won=True)
+            except Exception as exc:
                 errors.append(exc)
             finally:
                 server.close()
 
         th = threading.Thread(target=fake_geode_mod, daemon=True)
         th.start()
-
-        env = GDRealEnv(host="127.0.0.1", port=port, timeout=2.0)
+        env = GDRealEnv(host="127.0.0.1", port=port, timeout=3.0)
         try:
             obs, info = env.reset()
             self.assertEqual(len(obs), OBS_DIM)
             self.assertEqual(info["x"], 0.0)
+            self.assertEqual(env.last_state_dict["attempt_id"], 2)
+            self.assertEqual(env.last_state_dict["step"], 0)
 
             obs, rew, terminated, truncated, info = env.step(1)
             self.assertTrue(terminated)
             self.assertFalse(truncated)
             self.assertTrue(info["dead"])
+            self.assertFalse(info["won"])
             self.assertEqual(rew, -20.0)
+            self.assertEqual(env.last_state_dict["attempt_id"], 2)
+            self.assertEqual(env.last_state_dict["step"], 1)
 
             obs2, info2 = env.reset()
             self.assertEqual(len(obs2), OBS_DIM)
             self.assertEqual(info2["x"], 0.0)
+            self.assertEqual(env.last_state_dict["attempt_id"], 3)
+            self.assertEqual(env.last_state_dict["step"], 0)
 
-            obs2, rew2, terminated2, _, info2 = env.step(0)
+            obs2, rew2, terminated2, truncated2, info2 = env.step(0)
             self.assertTrue(terminated2)
+            self.assertFalse(truncated2)
             self.assertTrue(info2["won"])
+            self.assertFalse(info2["dead"])
             self.assertGreater(rew2, 50.0)
+            self.assertEqual(env.last_state_dict["attempt_id"], 3)
+            self.assertEqual(env.last_state_dict["step"], 1)
         finally:
             env.close()
+            th.join(timeout=4.0)
 
-        th.join(timeout=2.0)
+        self.assertFalse(th.is_alive())
         self.assertEqual(errors, [])
-        self.assertEqual(received_cmds, [{"hold": 1, "reset": 0}, {"hold": 0, "reset": 0}])
+        self.assertEqual(received_cmds, [
+            {"hold": 0, "reset": 1}, {"hold": 1, "reset": 0},
+            {"hold": 0, "reset": 1}, {"hold": 0, "reset": 0},
+        ])
 
 
 if __name__ == "__main__":

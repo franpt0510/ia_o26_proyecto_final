@@ -326,7 +326,8 @@ class GDRealEnv(_BaseEnv):
             )
             self.action_space = spaces.Discrete(2)
 
-        self.client = GDBridgeClient(host=host, port=port, timeout=timeout)
+        from gd_session import StrictSession
+        self.session = StrictSession(host=host, port=port, timeout=timeout)
         self.max_episode_steps = max_episode_steps
         self._connected = False
         self._steps = 0
@@ -335,11 +336,11 @@ class GDRealEnv(_BaseEnv):
 
     def _ensure_connected(self) -> None:
         if not self._connected:
-            self.client.connect()
+            self.session.connect()
             self._connected = True
 
     def close(self) -> None:
-        self.client.close()
+        self.session.close()
         self._connected = False
 
     def reset(
@@ -349,15 +350,7 @@ class GDRealEnv(_BaseEnv):
         options: dict[str, Any] | None = None,
     ) -> tuple[Any, dict[str, Any]]:
         self._ensure_connected()
-        # Request a clean level restart and wait for the first non-terminal frame.
-        state = self.client.recv_state()
-        if state.get("dead") or state.get("won") or float(state.get("x", 0.0)) > 15.0:
-            self.client.send_action(0, reset=True)
-            for _ in range(120):
-                state = self.client.recv_state()
-                if not state.get("dead") and not state.get("won"):
-                    break
-                self.client.send_action(0, reset=True)
+        state = self.session.reset()
 
         self._steps = 0
         self._prev_x = float(state.get("x", 0.0))
@@ -370,8 +363,7 @@ class GDRealEnv(_BaseEnv):
     def step(self, action: int) -> tuple[Any, float, bool, bool, dict[str, Any]]:
         self._ensure_connected()
         hold = 1 if int(action) else 0
-        self.client.send_action(hold, reset=False)
-        state = self.client.recv_state()
+        state = self.session.step(hold)
         self._steps += 1
 
         dead = bool(state.get("dead", False))

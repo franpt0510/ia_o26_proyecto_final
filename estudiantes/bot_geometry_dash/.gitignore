@@ -12,3 +12,34 @@ __pycache__/
 *.pyc
 geode_bridge/build/
 *.geode
+
+# Python environments
+.venv/
+venv/
+
+# Training artifacts
+modelos/
+datos/
+checkpoints/
+logs/
+archive/
+
+*.pt
+*.pth
+*.npz
+*.jsonl
+*.zip
+
+# Build artifacts
+*.geode
+geode_bridge/build/
+geode_bridge/out/
+CMakeFiles/
+
+# Python cache
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local settings
+.vscode/

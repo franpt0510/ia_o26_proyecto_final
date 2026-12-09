@@ -1,5 +1,27 @@
 # GD RL Bridge (`geode_bridge`)
 
+## Configuración de la versión final — Adaptive V4.2
+
+La versión final utiliza el protocolo `strict_protocol_v1`, con identificación de intentos, validación de las transiciones y reinicios explícitos desde Python.
+
+El puente debe compilarse utilizando el SDK Geode 6.1.0 para Geometry Dash 2.2091 en Windows.
+
+Para ejecutar Adaptive V4.2, configurar el puente de la siguiente manera:
+
+- Enable Bridge: ON.
+- Synchronous Step Mode: ON.
+- Instant Auto-Restart: OFF.
+- TCP Port: 5555.
+- Time Scale: 1.0.
+- Lookahead Range: 600.
+- Max Objects: 24.
+
+Las instrucciones de entrenamiento PPO que aparecen en las secciones anteriores del desarrollo corresponden a versiones históricas del proyecto. Para ejecutar la versión final, utilizar `train_portable.ps1` y `eval_portable.ps1` desde la carpeta principal.
+
+El entrenamiento debe realizarse exclusivamente en niveles locales y en un entorno offline.
+
+No utilizar el protocolo anterior con el entrenador Adaptive V4.2.
+
 A Geode C++ mod and Python interface that connects **Geometry Dash 2.2091 (Windows)** to the RL and imitation-learning pipeline in `estudiantes/bot_geometry_dash/`.
 
 > **Offline / Ethical Use Only:** Run training exclusively on an **offline / local account** (or Steam Offline Mode) on local or unrated/editor levels so no automated runs are submitted to leaderboards or stats.
@@ -9,7 +31,7 @@ A Geode C++ mod and Python interface that connects **Geometry Dash 2.2091 (Windo
 ## 1. Architecture & How It Integrates with the Repo
 
 ```text
-  Geometry Dash 2.2074 (Windows)
+  Geometry Dash 2.2091 (Windows)
   └── geode_bridge (C++ mod inside PlayLayer / GJBaseGameLayer)
          │
          │  TCP localhost:5555 (newline-delimited JSON, TCP_NODELAY)
@@ -34,7 +56,7 @@ A Geode C++ mod and Python interface that connects **Geometry Dash 2.2091 (Windo
 ### File Map
 | Component | File | Purpose |
 |---|---|---|
-| Geode mod metadata & settings | `geode_bridge/mod.json` | Targets Windows GD `2.2074`, defines TCP port, sync, speed scale, lookahead |
+| Geode mod metadata & settings | `geode_bridge/mod.json` | Targets Windows GD `2.2091`, defines TCP port, sync, speed scale, lookahead |
 | Geode CMake config | `geode_bridge/CMakeLists.txt` | Builds `gd_rl_bridge` shared library and packages `.geode` mod |
 | Geode C++ hooks & TCP server | `geode_bridge/src/main.cpp` | Reads `m_player1` + `m_objects`, streams JSON frames, injects `handleButton` |
 | Python TCP client & encoder | `../gd_bridge.py` | `GDBridgeClient` and `encode_observation()` (`OBS_DIM = 280`) |
@@ -47,7 +69,7 @@ A Geode C++ mod and Python interface that connects **Geometry Dash 2.2091 (Windo
 
 ## 2. Windows Prerequisites
 
-1. **Geometry Dash `2.2074`** (Steam) — launch in **Steam Offline Mode** or logged out / offline account.
+1. **Geometry Dash `2.2091`** (Steam) — launch in **Steam Offline Mode** or logged out / offline account.
 2. **Geode Loader** installed into your Geometry Dash directory (<https://geode-sdk.org/>).
 3. **Geode CLI** (`geode` on `PATH`) and **Geode SDK** (`GEODE_SDK` environment variable set to the SDK folder).
 4. **Visual Studio 2022** with **Desktop development with C++** (MSVC + CMake + Ninja/MSBuild).
@@ -224,7 +246,7 @@ Each message is a single UTF-8 JSON object terminated by `\n`.
 * `reset`: `1` forces an immediate `PlayLayer::resetLevel()`.
 
 ### Calibrating `gd_modos.py` Physics from Real GD
-The physics constants in `gd_modos.py` (`Fisica`) are currently integer approximations. To measure real GD `2.2074` constants:
+The physics constants in `gd_modos.py` (`Fisica`) are currently integer approximations. To measure real GD `2.2091` constants:
 1. Record a jump/ship/wave/orb trace using `bridge_check.py --log datos\trace.jsonl`.
 2. Plot/inspect `(step, x, y, vy)` from `datos\trace.jsonl` to measure horizontal speed per speed portal, gravity/jump impulse, and hitbox sizes.
 3. Update `Fisica` (or a float-calibrated subclass) and re-run `train_rl.py --env sim` for stronger Phase 2 pre-training before Phase 3 real-game RL.
@@ -234,6 +256,6 @@ The physics constants in `gd_modos.py` (`Fisica`) are currently integer approxim
 ## 8. Troubleshooting
 
 * **`ConnectionRefusedError` in Python:** Make sure Geometry Dash is running, **GD RL Bridge** is enabled in Geode settings, and you are **inside an active level (`PlayLayer`)** (the server starts when entering a level and pauses if you exit to menus).
-* **`geode build` fails with missing `GEODE_SDK`:** Verify `echo $env:GEODE_SDK` in PowerShell points to your cloned/installed Geode SDK directory and matches `"geode": "6.1.0"`+ for GD `2.2074`.
+* **`geode build` fails with missing `GEODE_SDK`:** Verify `echo $env:GEODE_SDK` in PowerShell points to your cloned/installed Geode SDK directory and matches `"geode": "6.1.0"`+ for GD `2.2091`.
 * **Game stutters when Python is not connected or pauses:** Set `sync_mode = false` in Geode mod settings when playing manually, or keep `sync_mode = true` only while `train_rl.py` / `bridge_check.py` is running.
 * **Custom triggers / Dual P2 / 2.2 Platformer:** The current bridge reads `m_player1` state and `m_objects` bounding boxes; `m_player2` state in dual mode and dynamic trigger targets are not yet separately serialized in `buildStateJson`.

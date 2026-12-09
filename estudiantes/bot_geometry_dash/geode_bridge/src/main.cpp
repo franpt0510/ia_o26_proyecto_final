@@ -46,6 +46,8 @@ struct BridgeState {
     bool pendingDead = false;
     bool pendingWon = false;
     uint64_t stepCount = 0;
+    uint64_t attemptId = 0;
+    bool awaitingAction = false;
     std::string recvBuffer;
 
 #ifdef _WIN32
@@ -141,6 +143,7 @@ void closeClient() {
         g_bridge.clientSock = INVALID_SOCKET;
     }
     g_bridge.recvBuffer.clear();
+    g_bridge.awaitingAction = false;
 }
 
 void ensureServerStarted(int port) {
@@ -199,6 +202,7 @@ void acceptClientIfWaiting() {
         setNonBlocking(c, true);
         g_bridge.clientSock = c;
         g_bridge.recvBuffer.clear();
+        g_bridge.awaitingAction = false;
         log::info("RL Python client connected");
     }
 }
@@ -283,6 +287,48 @@ bool sendLine(const std::string&) { return false; }
 bool readLineWithTimeout(std::string&, int) { return false; }
 #endif
 
+// FULL_MAP_EXPORT_V1
+// Read-only snapshot of loaded objects. Does not execute a physics step.
+bool sendFullMap(PlayLayer* pl) {
+    if (!sendLine(matjson::makeObject({
+        {"message", "map_begin"}, {"schema", 1},
+        {"level_length", pl->m_levelLength},
+        {"attempt_id", static_cast<int64_t>(g_bridge.attemptId)},
+        {"step", static_cast<int64_t>(g_bridge.stepCount)}
+    }).dump(matjson::NO_INDENTATION))) return false;
+    int64_t count = 0;
+    int64_t batchCount = 0;
+    matjson::Value batch = matjson::Value::array();
+    auto flush = [&]() -> bool {
+        if (!batchCount) return true;
+        bool ok = sendLine(matjson::makeObject({{"message", "map_objects"}, {"objects", batch}}).dump(matjson::NO_INDENTATION));
+        batch = matjson::Value::array();
+        batchCount = 0;
+        return ok;
+    };
+    if (pl->m_objects) {
+        for (auto* obj : CCArrayExt<GameObject*>(pl->m_objects)) {
+            if (!obj) continue;
+            auto [kind, subtype] = classifyObject(obj->m_objectType);
+            auto pos = obj->getPosition();
+            auto rect = obj->getObjectRect();
+            batch.push(matjson::makeObject({
+                {"id", static_cast<int>(obj->m_objectID)},
+                {"type", static_cast<int>(obj->m_objectType)},
+                {"kind", kind}, {"subtype", subtype},
+                {"x", pos.x}, {"y", pos.y},
+                {"cx", rect.getMidX()}, {"cy", rect.getMidY()},
+                {"w", rect.size.width}, {"h", rect.size.height},
+                {"rotation", obj->getRotation()}
+            }));
+            ++count; ++batchCount;
+            if (batchCount >= 128 && !flush()) return false;
+        }
+    }
+    if (!flush()) return false;
+    return sendLine(matjson::makeObject({{"message", "map_end"}, {"count", count}}).dump(matjson::NO_INDENTATION));
+}
+
 std::string buildStateJson(PlayLayer* pl, float lookaheadRange, size_t maxObjects) {
     PlayerObject* p1 = pl->m_player1;
     CCPoint pos = p1 ? p1->getPosition() : CCPoint{0.f, 0.f};
@@ -339,8 +385,12 @@ std::string buildStateJson(PlayLayer* pl, float lookaheadRange, size_t maxObject
         objectsArr.push(item);
     }
 
-    bool dead = g_bridge.pendingDead || (p1 && p1->m_isDead);
-    bool won = g_bridge.pendingWon || pl->m_hasCompletedLevel;
+    bool dead = (p1 && p1->m_isDead) ||
+        (pl->m_gameState.m_isDualMode &&
+         pl->m_player2 && pl->m_player2->m_isDead);
+    bool won = g_bridge.pendingWon;
+    const double length = pl->m_levelLength;
+    const double percent = won ? 100.0 : (length > 0 ? std::clamp(100.0 * pos.x / length, 0.0, 100.0) : 0.0);
 
     matjson::Value state = matjson::makeObject({
         {"x", pos.x},
@@ -353,11 +403,20 @@ std::string buildStateJson(PlayLayer* pl, float lookaheadRange, size_t maxObject
         {"mode", playerModeName(p1)},
         {"dual", pl->m_gameState.m_isDualMode},
         {"prev_hold", g_bridge.prevHold},
-        {"percent", pl->getCurrentPercent()},
+        {"percent", percent},
+        {"debug_native_percent", pl->getCurrentPercent()},
         {"level_length", pl->m_levelLength},
         {"dead", dead},
+        {"debug_bridge_revision", "strict_protocol_v1"},
+        {"debug_sync_mode", Mod::get()->getSettingValue<bool>("sync_mode")},
+        {"debug_auto_restart", Mod::get()->getSettingValue<bool>("auto_restart")},
+        {"debug_pending_dead", g_bridge.pendingDead},
+        {"debug_player_dead", p1 ? p1->m_isDead : false},
         {"won", won},
+        {"debug_pending_won", g_bridge.pendingWon},
+        {"debug_level_completed", pl->m_hasCompletedLevel},
         {"step", static_cast<int64_t>(g_bridge.stepCount)},
+        {"attempt_id", static_cast<int64_t>(g_bridge.attemptId)},
         {"objects", objectsArr},
     });
 
@@ -379,6 +438,7 @@ class $modify(BridgePlayLayer, PlayLayer) {
         g_bridge.pendingDead = false;
         g_bridge.pendingWon = false;
         g_bridge.stepCount = 0;
+        ++g_bridge.attemptId;
         return true;
     }
 
@@ -388,14 +448,18 @@ class $modify(BridgePlayLayer, PlayLayer) {
         g_bridge.pendingDead = false;
         g_bridge.pendingWon = false;
         g_bridge.stepCount = 0;
+        ++g_bridge.attemptId;
     }
 
     void destroyPlayer(PlayerObject* player, GameObject* obj) {
-        if (player == this->m_player1 || player == this->m_player2) {
-            g_bridge.pendingDead = true;
-        }
-        PlayLayer::destroyPlayer(player, obj);
+    PlayLayer::destroyPlayer(player, obj);
+
+    if (player &&
+        (player == this->m_player1 || player == this->m_player2) &&
+        player->m_isDead) {
+        g_bridge.pendingDead = true;
     }
+}
 
     void levelComplete() {
         g_bridge.pendingWon = true;
@@ -417,6 +481,10 @@ class $modify(BridgeBaseGameLayer, GJBaseGameLayer) {
 
 #ifdef _WIN32
         if (g_bridge.clientSock == INVALID_SOCKET) {
+            if (g_bridge.prevHold) {
+                this->handleButton(false, 1, true);
+                g_bridge.prevHold = false;
+            }
             GJBaseGameLayer::update(dt);
             return;
         }
@@ -431,16 +499,22 @@ class $modify(BridgeBaseGameLayer, GJBaseGameLayer) {
         float lookahead = static_cast<float>(Mod::get()->getSettingValue<double>("lookahead_range"));
         size_t maxObjects = static_cast<size_t>(Mod::get()->getSettingValue<int64_t>("max_objects"));
 
-        std::string payload = buildStateJson(pl, lookahead, maxObjects);
-        sendLine(payload);
+        // In synchronous mode publish exactly one state until a full action arrives.
+        if (!syncMode || !g_bridge.awaitingAction) {
+            if (!sendLine(buildStateJson(pl, lookahead, maxObjects))) return;
+            g_bridge.awaitingAction = syncMode;
+        }
 
-        bool isTerminal = g_bridge.pendingDead || g_bridge.pendingWon ||
-                          (pl->m_player1 && pl->m_player1->m_isDead);
+        bool isTerminal = g_bridge.pendingWon ||
+            (pl->m_player1 && pl->m_player1->m_isDead) ||
+            (pl->m_gameState.m_isDualMode &&
+             pl->m_player2 && pl->m_player2->m_isDead);
         if (isTerminal && autoRestart) {
             if (g_bridge.prevHold) {
                 this->handleButton(false, 1, true);
                 g_bridge.prevHold = false;
             }
+            g_bridge.awaitingAction = false;
             pl->resetLevel();
             return;
         }
@@ -450,9 +524,16 @@ class $modify(BridgeBaseGameLayer, GJBaseGameLayer) {
 
         std::string cmdLine;
         int waitMs = syncMode ? 250 : 0;
-        if (readLineWithTimeout(cmdLine, waitMs)) {
+        bool gotCommand = readLineWithTimeout(cmdLine, waitMs);
+        if (gotCommand) {
+            g_bridge.awaitingAction = false;
             if (auto parsed = matjson::parse(cmdLine)) {
                 auto obj = parsed.unwrap();
+                // Read-only map request; keep the current state waiting for an action.
+                if (syncMode && obj.contains("export_map")) {
+                    g_bridge.awaitingAction = sendFullMap(pl);
+                    return;
+                }
                 if (obj.contains("hold")) {
                     if (auto h = obj["hold"].asBool()) {
                         desiredHold = h.unwrap();
@@ -470,14 +551,28 @@ class $modify(BridgeBaseGameLayer, GJBaseGameLayer) {
             }
         }
 
+        // A timeout must not advance the game or emit a duplicate state.
+        if (syncMode && !gotCommand) {
+#ifdef _WIN32
+            if (g_bridge.clientSock == INVALID_SOCKET && g_bridge.prevHold) {
+                this->handleButton(false, 1, true);
+                g_bridge.prevHold = false;
+            }
+#endif
+            return;
+        }
         if (wantReset) {
             if (g_bridge.prevHold) {
                 this->handleButton(false, 1, true);
                 g_bridge.prevHold = false;
             }
+            g_bridge.awaitingAction = false;
             pl->resetLevel();
             return;
         }
+
+        // A terminal state is held until the client explicitly resets the attempt.
+        if (syncMode && isTerminal) return;
 
         if (desiredHold != g_bridge.prevHold) {
             this->handleButton(desiredHold, 1, true);

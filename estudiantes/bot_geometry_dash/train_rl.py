@@ -246,7 +246,9 @@ def main() -> None:
 
     device = torch.device(args.device)
     model = ActorCritic().to(device)
-    if args.load is not None and args.load.exists():
+    if args.load is not None and not args.load.is_file():
+        ap.error(f"Checkpoint does not exist: {args.load}")
+    if args.load is not None:
         model.load_state_dict(torch.load(args.load, map_location=device, weights_only=True))
         print(f"Loaded checkpoint from {args.load}")
 
